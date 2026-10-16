@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  AcadBridgeKit shared source. A product's .csproj imports this file, which compiles
+  the kit's .cs files into that product's own assembly as internal types. This is
+  source, not a DLL: two plug-ins loaded into one AutoCAD process must not share an
+  AcadBridge.dll at different versions.
+-->
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup Label="Globals">
+    <SharedGUID>09b116f7-bb32-44a3-a09f-19d7b06ae3b3</SharedGUID>
+  </PropertyGroup>
+  <PropertyGroup Label="Configuration">
+    <Import_RootNamespace>AcadBridge</Import_RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)AcadBridge\ActiveDrawingState.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)AcadBridge\ActiveDrawingTracker.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)AcadBridge\BridgeServer.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)AcadBridge\EventFeed.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)AcadBridge\MenuSetup.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)AcadBridge\Net48Compat.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)AcadBridge\RibbonSetup.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)AcadBridge\UiLauncher.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)AcadBridge\WindowInstance.cs" />
+  </ItemGroup>
+</Project>
