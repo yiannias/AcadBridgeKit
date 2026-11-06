@@ -127,9 +127,10 @@ internal static class BridgeServer
 #endif
     }
 
-    // One allow rule for the current user's SID. Read/write is all a client needs,
-    // and it is also enough for the accept loop to open the next instance while a
-    // client is connected (proved by Server_keeps_listening_while_a_client_is_connected).
+    // One allow rule for the current user's SID. Read/write is all a client needs.
+    // CreateNewInstance is needed by this same user too: the accept loop opens the
+    // next instance while a client is still connected, and without it the pipe
+    // refuses new clients (LayerHerder's idle-connection test shows the timeout).
     private static PipeSecurity CurrentUserOnlySecurity()
     {
         var user = WindowsIdentity.GetCurrent().User
@@ -137,7 +138,7 @@ internal static class BridgeServer
         var security = new PipeSecurity();
         security.AddAccessRule(new PipeAccessRule(
             user,
-            PipeAccessRights.ReadWrite,
+            PipeAccessRights.ReadWrite | PipeAccessRights.CreateNewInstance,
             AccessControlType.Allow));
         return security;
     }
