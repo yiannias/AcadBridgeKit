@@ -2,6 +2,8 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Pipes;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
@@ -31,6 +33,12 @@ internal static class BridgeServer
 
     // Where log lines go. Defaults to nothing so tests and tools stay quiet.
     public static Action<string> Logger { get; set; } = _ => { };
+
+    // On (the default) every pipe instance gets an ACL granting the AutoCAD
+    // process's own user and no one else. Agent-facing products must keep it on:
+    // a caller on this pipe edits drawings. Off restores the pre-existing
+    // process-default ACL for a product that genuinely needs cross-user access.
+    public static bool RestrictToCurrentUser { get; set; } = true;
 
     // Request types that are answered but not logged (for example a 1-second poll
     // that would otherwise drown the log).
@@ -74,6 +82,66 @@ internal static class BridgeServer
         }
     }
 
+    // The one place a server pipe instance is created, so a test can create one
+    // and inspect its ACL. Buffer sizes live here, not at the call site.
+    internal static NamedPipeServerStream CreateServerPipe(string name) =>
+        CreateServerPipe(name, 4096, 4096);
+
+    private static NamedPipeServerStream CreateServerPipe(string name, int inBufferSize, int outBufferSize)
+    {
+        if (!RestrictToCurrentUser)
+        {
+#pragma warning disable CA1416 // Windows only plug-in
+            return new NamedPipeServerStream(
+                name,
+                PipeDirection.InOut,
+                NamedPipeServerStream.MaxAllowedServerInstances,
+                PipeTransmissionMode.Byte,
+                PipeOptions.Asynchronous,
+                inBufferSize,
+                outBufferSize);
+#pragma warning restore CA1416
+        }
+
+        var security = CurrentUserOnlySecurity();
+#if NET48
+        return new NamedPipeServerStream(
+            name,
+            PipeDirection.InOut,
+            NamedPipeServerStream.MaxAllowedServerInstances,
+            PipeTransmissionMode.Byte,
+            PipeOptions.Asynchronous,
+            inBufferSize,
+            outBufferSize,
+            security);
+#else
+        return NamedPipeServerStreamAcl.Create(
+            name,
+            PipeDirection.InOut,
+            NamedPipeServerStream.MaxAllowedServerInstances,
+            PipeTransmissionMode.Byte,
+            PipeOptions.Asynchronous,
+            inBufferSize,
+            outBufferSize,
+            security);
+#endif
+    }
+
+    // One allow rule for the current user's SID. Read/write covers a client's
+    // data; CreateNewInstance lets this server create the next instance while one
+    // client is still connected, which is the same user either way.
+    private static PipeSecurity CurrentUserOnlySecurity()
+    {
+        var user = WindowsIdentity.GetCurrent().User
+            ?? throw new InvalidOperationException("Current Windows identity has no user SID.");
+        var security = new PipeSecurity();
+        security.AddAccessRule(new PipeAccessRule(
+            user,
+            PipeAccessRights.ReadWrite | PipeAccessRights.CreateNewInstance,
+            AccessControlType.Allow));
+        return security;
+    }
+
     // Accepts connections and hands each one to its own task, then immediately
     // listens again: a slow request must not make a once-a-second poll fail with
     // "pipe busy". Only the pipe handling is concurrent; AutoCAD work still runs
@@ -86,16 +154,7 @@ internal static class BridgeServer
             NamedPipeServerStream? pipe = null;
             try
             {
-#pragma warning disable CA1416 // Validate platform compatibility (Windows only plugin)
-                pipe = new NamedPipeServerStream(
-                    PipeName,
-                    PipeDirection.InOut,
-                    NamedPipeServerStream.MaxAllowedServerInstances,
-                    PipeTransmissionMode.Byte,
-                    PipeOptions.Asynchronous,
-                    4096,
-                    4096);
-#pragma warning restore CA1416
+                pipe = CreateServerPipe(PipeName);
 
                 if (logListening) { Log("Pipe listening."); logListening = false; }
                 await pipe.WaitForConnectionAsync(ct).ConfigureAwait(false);
