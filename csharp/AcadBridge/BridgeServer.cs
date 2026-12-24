@@ -193,7 +193,10 @@ internal static class BridgeServer
             // Do not emit a UTF-8 BOM on the pipe. The client expects each response
             // line to begin directly with JSON, and the preamble can block before the
             // server starts reading.
-            using var writer = new StreamWriter(pipe, new UTF8Encoding(false), 4096, leaveOpen: true) { AutoFlush = true };
+            // The writer is not disposed. AutoFlush has already sent each response, and leaveOpen
+            // is true. Disposing it would flush into a pipe the client has closed, which throws
+            // "Pipe is broken" and gets logged as a connection error.
+            var writer = new StreamWriter(pipe, new UTF8Encoding(false), 4096, leaveOpen: true) { AutoFlush = true };
 
             while (pipe.IsConnected && !ct.IsCancellationRequested)
             {
