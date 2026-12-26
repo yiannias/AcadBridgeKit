@@ -11,4 +11,10 @@ Extracted from [Layer Herder](https://github.com/yiannias/LayerHerder) for Hatch
 
 Each product keeps its own pipe name and `%APPDATA%` folder.
 
+## Sharing a Menu and Ribbon Panel
+
+- Agree on `MenuTitle`, `FallbackMenuTitle`, and `PanelTitle` across the participating plug-ins. Pass the menu titles as displayed, without mnemonic markers, and use a panel title distinct from the participating products' legacy panel titles.
+- Call `SharedMenu.Setup(options, install: true)` with a `SharedMenuOptions` that supplies those menu titles, your item label, your AutoCAD command name, and an `Order` from 0 to 9999. List only your product's retired menu titles in `LegacyMenuTitles`. Call with `install: false` to remove your item and retire those menus.
+- Call `SharedPanel.Setup(options)` with a `SharedPanelOptions` that supplies the shared panel title, the same order, and the usual ribbon button fields. Use the menu's `CommandName` for `ButtonName` so both surfaces sort the same way. Command names must remain distinct after replacing punctuation with underscores and ignoring case. Retry when setup returns `false`, and call it again if a workspace switch rebuilds the ribbon.
+
 Status: being built. Layer Herder is the first consumer (its migration follows the kit). Installer template is not yet included.

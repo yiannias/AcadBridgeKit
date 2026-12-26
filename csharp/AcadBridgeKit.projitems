@@ -20,6 +20,9 @@
     <Compile Include="$(MSBuildThisFileDirectory)AcadBridge\MenuSetup.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)AcadBridge\Net48Compat.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)AcadBridge\RibbonSetup.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)AcadBridge\SharedMenu.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)AcadBridge\SharedOrder.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)AcadBridge\SharedPanel.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)AcadBridge\UiLauncher.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)AcadBridge\WindowInstance.cs" />
   </ItemGroup>

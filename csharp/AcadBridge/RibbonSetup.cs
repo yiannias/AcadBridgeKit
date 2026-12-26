@@ -56,8 +56,8 @@ internal static class RibbonSetup
             };
             addinsTab.Panels.Add(newPanel);
 
-            var largeIcon = LoadIcon(options, options.LargeIconFile);
-            var smallIcon = LoadIcon(options, options.SmallIconFile);
+            var largeIcon = LoadIcon(options.ResourcePrefix, options.LargeIconFile);
+            var smallIcon = LoadIcon(options.ResourcePrefix, options.SmallIconFile);
             var button = new RibbonButton
             {
                 Name = options.ButtonName,
@@ -85,12 +85,12 @@ internal static class RibbonSetup
     // Loaded from embedded resources rather than WPF pack URIs -- pack URI
     // resolution depends on WPF application-level state we don't control
     // inside AutoCAD's process.
-    private static BitmapImage? LoadIcon(RibbonOptions options, string fileName)
+    internal static BitmapImage? LoadIcon(string resourcePrefix, string fileName)
     {
         try
         {
             using var stream = typeof(RibbonSetup).Assembly
-                .GetManifestResourceStream(options.ResourcePrefix + fileName);
+                .GetManifestResourceStream(resourcePrefix + fileName);
             if (stream is null) return null;
 
             var image = new BitmapImage();
@@ -108,7 +108,7 @@ internal static class RibbonSetup
         }
     }
 
-    private static RibbonTab? FindAddInsTab(RibbonControl ribbon)
+    internal static RibbonTab? FindAddInsTab(RibbonControl ribbon)
     {
         foreach (var tab in ribbon.Tabs)
         {
