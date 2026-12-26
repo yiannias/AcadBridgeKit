@@ -131,6 +131,23 @@ public sealed class SharedOrderTests
     }
 
     [Fact]
+    public void TagGoesOnTheInsertedItemEvenWhenAutoCadPlacesItElsewhere()
+    {
+        var ours = new MenuItem("Ours", Macro("Ours"), "AcadBridgeKit_0005_Ours");
+        var foreign = new MenuItem("Foreign", "OTHER ");
+        var later = new MenuItem("Later", Macro("Later"), "AcadBridgeKit_0009_Later");
+        var menu = new FakeMenu(ours, foreign, later) { InsertAtInstead = 0 };
+
+        Install(menu, "New", 7);
+
+        Assert.Equal(new[] { "New", "Ours", "Foreign", "Later" }, menu.Items.Select(item => item.Label));
+        Assert.Equal("AcadBridgeKit_0007_New", menu.Items[0].Tag);
+        Assert.Equal("AcadBridgeKit_0005_Ours", ours.Tag);
+        Assert.Null(foreign.Tag);
+        Assert.Equal("AcadBridgeKit_0009_Later", later.Tag);
+    }
+
+    [Fact]
     public void FailedTagWriteLeavesNewItemUsableAndAllowsRetry()
     {
         var failure = new InvalidOperationException("Tag property rejected the write.");
@@ -278,6 +295,8 @@ public sealed class SharedOrderTests
         public List<MenuItem> Items { get; } = new(items);
         public int Changes { get; private set; }
         public Exception? TagWriteFailure { get; set; }
+        // When set, Insert places the new item here instead of at the requested index.
+        public int? InsertAtInstead { get; set; }
         public int Count => Items.Count;
         public string? GetTag(int index) => Items[index].FailsTagRead
             ? throw new InvalidOperationException("Tag property could not be read.")
@@ -304,9 +323,20 @@ public sealed class SharedOrderTests
             Changes++;
         }
 
-        public void Insert(int index, string label, string macro)
+        public void Insert(int index, string label, string macro, string tag, Action<Exception> reportTagWriteFailure)
         {
-            Items.Insert(index, new MenuItem(label, macro));
+            var item = new MenuItem(label, macro);
+            Items.Insert(InsertAtInstead ?? index, item);
+            Changes++;
+
+            // Like the COM item, the tag is written to the object that was just inserted.
+            if (TagWriteFailure is { } failure)
+            {
+                reportTagWriteFailure(failure);
+                return;
+            }
+
+            item.Tag = tag;
             Changes++;
         }
 

@@ -138,7 +138,19 @@ internal static class SharedMenu
         public void SetMacro(int index, string macro) => popupMenu.Item(index).Macro = macro;
         public void SetLabel(int index, string label) => popupMenu.Item(index).Label = label;
 
-        public void Insert(int index, string label, string macro) => popupMenu.AddMenuItem(index, label, macro);
+        public void Insert(int index, string label, string macro, string tag, Action<Exception> reportTagWriteFailure)
+        {
+            // Tag the object AddMenuItem returns: AutoCAD may place it at a different index.
+            dynamic item = popupMenu.AddMenuItem(index, label, macro);
+            try
+            {
+                item.TagString = tag;
+            }
+            catch (Exception ex)
+            {
+                reportTagWriteFailure(ex);
+            }
+        }
 
         public void Delete(int index) => popupMenu.Item(index).Delete();
         public void InsertInMenuBar(int index) => popupMenu.InsertInMenuBar(index);

@@ -15,7 +15,8 @@ internal interface ISharedMenuItems
     void SetTag(int index, string tag);
     void SetMacro(int index, string macro);
     void SetLabel(int index, string label);
-    void Insert(int index, string label, string macro);
+    // Implementations must write the tag to the item that was inserted, not to an index.
+    void Insert(int index, string label, string macro, string tag, Action<Exception> reportTagWriteFailure);
     void Delete(int index);
 }
 
@@ -92,8 +93,7 @@ internal static class SharedOrder
         {
             if (existingIndex >= 0)
                 menu.Delete(existingIndex);
-            menu.Insert(targetIndex, label, macro);
-            TryWriteTag(menu, targetIndex, tag, reportTagWriteFailure);
+            menu.Insert(targetIndex, label, macro, tag, reportTagWriteFailure);
             return;
         }
 
