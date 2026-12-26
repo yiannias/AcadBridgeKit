@@ -77,6 +77,25 @@ public sealed class SharedOrderTests
         Assert.Equal(0, matchingTitle.Changes);
     }
 
+    [Theory]
+    [InlineData("&Tools", "^C^C_oPeN ", true)]
+    [InlineData("&Tools", "^c^cOPEN ", true)]
+    [InlineData("&Tools", "\u0003\u0003_oLdOpEn ", true)]
+    [InlineData("&Tools", "^C^C_ZOOM;_OLDOPEN;", true)]
+    [InlineData("&tools", "^C^C_OPEN ", false)]
+    [InlineData("Tools", "^C^C_OPEN ", false)]
+    [InlineData("&Tools", "^C^C_OPENFILE ", false)]
+    [InlineData("&Tools", "^C^C_REOPEN ", false)]
+    [InlineData("&Tools", "^C^C_OTHER_OPEN ", false)]
+    [InlineData("&Tools", "^C^C_OTHER-OPEN ", false)]
+    [InlineData("&Tools", null, false)]
+    public void LegacyMenuRequiresAnExactTitleAndAWholeCommandName(string title, string? macro, bool expected)
+    {
+        var menu = new FakeMenu(new MenuItem("Separator"), new MenuItem("Command", macro));
+
+        Assert.Equal(expected, SharedOrder.IsLegacyMenu(menu, title, new[] { "&Tools" }, "Open", new[] { "OldOpen" }));
+    }
+
     [Fact]
     public void InsertingAmongTaggedItemsPreservesForeignItemsAndCountsSeparators()
     {
@@ -92,7 +111,63 @@ public sealed class SharedOrderTests
         Assert.Same(foreign, menu.Items[0]);
         Assert.Same(separator, menu.Items[1]);
         Assert.Same(last, menu.Items[3]);
-        Assert.Equal(2, menu.Changes);
+        Assert.Equal(4, menu.Changes);
+    }
+
+    [Fact]
+    public void UnreadableTagsAreTreatedAsUntagged()
+    {
+        var separator = new MenuItem("Separator") { FailsTagRead = true };
+        var last = new MenuItem("Last", Macro("Last"), "AcadBridgeKit_0100_Last");
+        var menu = new FakeMenu(separator, last);
+
+        Assert.True(SharedOrder.CanUseMenu(menu, Macro("First")));
+        Install(menu, "First", 10);
+
+        Assert.Equal(new[] { "Separator", "First", "Last" }, menu.Items.Select(item => item.Label));
+        Assert.True(SharedOrder.RemoveMenuItem(menu, Macro("First"), SharedOrder.MakeTag(10, "First")));
+        Assert.Same(separator, menu.Items[0]);
+        Assert.Same(last, menu.Items[1]);
+    }
+
+    [Fact]
+    public void FailedTagWriteLeavesNewItemUsableAndAllowsRetry()
+    {
+        var failure = new InvalidOperationException("Tag property rejected the write.");
+        var menu = new FakeMenu { TagWriteFailure = failure };
+        var reportedFailures = new List<Exception>();
+
+        Install(menu, "Open", 10, reportedFailures.Add);
+
+        var item = Assert.Single(menu.Items);
+        Assert.Equal(Macro("Open"), item.Macro);
+        Assert.Null(item.Tag);
+        Assert.Same(failure, Assert.Single(reportedFailures));
+        Assert.True(SharedOrder.CanUseMenu(menu, Macro("Open")));
+
+        menu.TagWriteFailure = null;
+        Install(menu, "Open", 10, reportedFailures.Add);
+
+        Assert.Same(item, Assert.Single(menu.Items));
+        Assert.Equal("AcadBridgeKit_0010_Open", item.Tag);
+        Assert.Single(reportedFailures);
+    }
+
+    [Fact]
+    public void FailedTagRefreshStillUpdatesExistingItem()
+    {
+        var old = new MenuItem("Old label", "^C^COPEN ", "AcadBridgeKit_0001_Open");
+        var failure = new InvalidOperationException("Tag property rejected the write.");
+        var menu = new FakeMenu(old) { TagWriteFailure = failure };
+        var reportedFailures = new List<Exception>();
+
+        Install(menu, "Open", 10, reportedFailures.Add);
+
+        Assert.Same(old, Assert.Single(menu.Items));
+        Assert.Equal("Open", old.Label);
+        Assert.Equal(Macro("Open"), old.Macro);
+        Assert.Equal("AcadBridgeKit_0001_Open", old.Tag);
+        Assert.Same(failure, Assert.Single(reportedFailures));
     }
 
     [Fact]
@@ -137,7 +212,7 @@ public sealed class SharedOrderTests
 
         Assert.Equal(new[] { "Keep", "Move" }, menu.Items.Select(item => item.Label));
         Assert.Same(keep, menu.Items[0]);
-        Assert.Equal(4, menu.Changes);
+        Assert.Equal(7, menu.Changes);
         Assert.Equal(new[] { "AcadBridgeKit_0010_Keep", "AcadBridgeKit_0020_Move" }, buttons);
     }
 
@@ -157,7 +232,7 @@ public sealed class SharedOrderTests
         Assert.Equal(2, menu.Count);
         Assert.Same(first, menu.Items[0]);
         Assert.Same(third, menu.Items[1]);
-        Assert.Equal(4, menu.Changes);
+        Assert.Equal(7, menu.Changes);
     }
 
     [Fact]
@@ -171,8 +246,9 @@ public sealed class SharedOrderTests
 
     private static string Macro(string name) => "\x03\x03" + name + " ";
 
-    private static void Install(FakeMenu menu, string name, int order) =>
-        SharedOrder.InstallMenuItem(menu, name, Macro(name), SharedOrder.MakeTag(order, name));
+    private static void Install(FakeMenu menu, string name, int order, Action<Exception>? reportTagWriteFailure = null) =>
+        SharedOrder.InstallMenuItem(menu, name, Macro(name), SharedOrder.MakeTag(order, name),
+            reportTagWriteFailure ?? (ex => throw new InvalidOperationException("Unexpected tag write failure.", ex)));
 
     private static void InstallButton(List<string?> buttons, string id)
     {
@@ -194,19 +270,24 @@ public sealed class SharedOrderTests
         public string Label { get; set; } = label;
         public string? Macro { get; set; } = macro;
         public string? Tag { get; set; } = tag;
+        public bool FailsTagRead { get; init; }
     }
 
     private sealed class FakeMenu(params MenuItem[] items) : ISharedMenuItems
     {
         public List<MenuItem> Items { get; } = new(items);
         public int Changes { get; private set; }
+        public Exception? TagWriteFailure { get; set; }
         public int Count => Items.Count;
-        public string? GetTag(int index) => Items[index].Tag;
+        public string? GetTag(int index) => Items[index].FailsTagRead
+            ? throw new InvalidOperationException("Tag property could not be read.")
+            : Items[index].Tag;
         public string? GetMacro(int index) => Items[index].Macro;
         public string GetLabel(int index) => Items[index].Label;
 
         public void SetTag(int index, string tag)
         {
+            if (TagWriteFailure is { } failure) throw failure;
             Items[index].Tag = tag;
             Changes++;
         }
@@ -223,9 +304,9 @@ public sealed class SharedOrderTests
             Changes++;
         }
 
-        public void Insert(int index, string label, string macro, string tag)
+        public void Insert(int index, string label, string macro)
         {
-            Items.Insert(index, new MenuItem(label, macro, tag));
+            Items.Insert(index, new MenuItem(label, macro));
             Changes++;
         }
 

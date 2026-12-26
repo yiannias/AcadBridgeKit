@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
+using System.Text.RegularExpressions;
 
 namespace AcadBridge;
 
@@ -13,7 +15,7 @@ internal interface ISharedMenuItems
     void SetTag(int index, string tag);
     void SetMacro(int index, string macro);
     void SetLabel(int index, string label);
-    void Insert(int index, string label, string macro, string tag);
+    void Insert(int index, string label, string macro);
     void Delete(int index);
 }
 
@@ -22,6 +24,8 @@ internal static class SharedOrder
     private const string TagPrefix = "AcadBridgeKit_";
     private const int OrderDigits = 4;
     private static readonly int NameOffset = TagPrefix.Length + OrderDigits + 1;
+    // Match caret control codes separately so ^C^COPEN yields the word OPEN.
+    private static readonly Regex MacroWords = new(@"\^[A-Za-z]|(?<word>[\p{L}\p{M}\p{Nd}_-]+)");
 
     public static string MakeTag(int order, string commandName)
     {
@@ -44,36 +48,57 @@ internal static class SharedOrder
     {
         for (var index = 0; index < menu.Count; index++)
         {
-            if (HasTagPrefix(menu.GetTag(index)) || menu.GetMacro(index) == macro)
+            if (HasTagPrefix(ReadTag(menu, index)) || menu.GetMacro(index) == macro)
                 return true;
         }
 
         return menu.Count == 0;
     }
 
-    public static void InstallMenuItem(ISharedMenuItems menu, string label, string macro, string tag)
+    public static bool IsLegacyMenu(ISharedMenuItems menu, string title, IReadOnlyList<string> legacyTitles,
+        string commandName, IReadOnlyList<string> legacyCommandNames)
+    {
+        if (!legacyTitles.Contains(title, StringComparer.Ordinal)) return false;
+
+        for (var index = 0; index < menu.Count; index++)
+        {
+            var macro = menu.GetMacro(index);
+            if (macro is null) continue;
+
+            foreach (Match match in MacroWords.Matches(macro))
+            {
+                var word = match.Groups["word"];
+                if (!word.Success) continue;
+
+                var name = word.Value;
+                if (MatchesCommand(name, commandName) || legacyCommandNames.Any(legacy => MatchesCommand(name, legacy)))
+                    return true;
+            }
+        }
+
+        return false;
+    }
+
+    public static void InstallMenuItem(ISharedMenuItems menu, string label, string macro, string tag,
+        Action<Exception> reportTagWriteFailure)
     {
         var existingIndex = FindMenuItem(menu, macro, tag);
         var tags = new string?[menu.Count];
         for (var index = 0; index < tags.Length; index++)
-            tags[index] = menu.GetTag(index);
+            tags[index] = ReadTag(menu, index);
 
         var targetIndex = FindTargetIndex(tags, tag, existingIndex);
-        if (existingIndex < 0)
-        {
-            menu.Insert(targetIndex, label, macro, tag);
-            return;
-        }
-
         if (existingIndex != targetIndex)
         {
-            menu.Delete(existingIndex);
-            menu.Insert(targetIndex, label, macro, tag);
+            if (existingIndex >= 0)
+                menu.Delete(existingIndex);
+            menu.Insert(targetIndex, label, macro);
+            TryWriteTag(menu, targetIndex, tag, reportTagWriteFailure);
             return;
         }
 
         if (tags[existingIndex] != tag)
-            menu.SetTag(existingIndex, tag);
+            TryWriteTag(menu, existingIndex, tag, reportTagWriteFailure);
         if (menu.GetMacro(existingIndex) != macro)
             menu.SetMacro(existingIndex, macro);
         if (menu.GetLabel(existingIndex) != label)
@@ -127,11 +152,41 @@ internal static class SharedOrder
     {
         for (var index = 0; index < menu.Count; index++)
         {
-            if (HasSameName(menu.GetTag(index), tag) || menu.GetMacro(index) == macro)
+            if (HasSameName(ReadTag(menu, index), tag) || menu.GetMacro(index) == macro)
                 return index;
         }
 
         return -1;
+    }
+
+    private static bool MatchesCommand(string word, string commandName) =>
+        string.Equals(word, commandName, StringComparison.OrdinalIgnoreCase) ||
+        (word.Length > 1 && word[0] == '_' &&
+            string.Equals(word.Substring(1), commandName, StringComparison.OrdinalIgnoreCase));
+
+    private static string? ReadTag(ISharedMenuItems menu, int index)
+    {
+        try
+        {
+            return menu.GetTag(index);
+        }
+        catch (Exception)
+        {
+            // Some menu items, such as separators, can reject this property.
+            return null;
+        }
+    }
+
+    private static void TryWriteTag(ISharedMenuItems menu, int index, string tag, Action<Exception> reportFailure)
+    {
+        try
+        {
+            menu.SetTag(index, tag);
+        }
+        catch (Exception ex)
+        {
+            reportFailure(ex);
+        }
     }
 
     private static bool HasSameName(string? candidate, string tag) =>

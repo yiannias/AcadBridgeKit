@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Linq;
 using Autodesk.AutoCAD.ApplicationServices;
 
 namespace AcadBridge;
@@ -11,6 +10,7 @@ internal sealed class SharedMenuOptions
     public required string MenuTitle { get; init; }
     public required string FallbackMenuTitle { get; init; }
     public IReadOnlyList<string> LegacyMenuTitles { get; init; } = Array.Empty<string>();
+    public IReadOnlyList<string> LegacyCommandNames { get; init; } = Array.Empty<string>();
     public required string ItemLabel { get; init; }
     public required string CommandName { get; init; }
     public required int Order { get; init; }
@@ -82,10 +82,13 @@ internal static class SharedMenu
         object menus, ComMenu? menu, string title, string label, string macro, string tag, object acadApp)
     {
         menu ??= new ComMenu((object)((dynamic)menus).Add(title));
-        SharedOrder.InstallMenuItem(menu, label, macro, tag);
+        SharedOrder.InstallMenuItem(menu, label, macro, tag, LogTagWriteFailure);
         if (!menu.OnMenuBar)
             menu.InsertInMenuBar((int)((dynamic)acadApp).MenuBar.Count);
     }
+
+    private static void LogTagWriteFailure(Exception ex) =>
+        Debug.WriteLine($"{BridgeServer.ProductName} menu item tag could not be set: {ex}");
 
     private static void RemoveItem(ComMenu? menu, string macro, string tag)
     {
@@ -100,13 +103,17 @@ internal static class SharedMenu
         foreach (dynamic existing in (dynamic)menus)
         {
             var title = (string)existing.NameNoMnemonic;
-            if (options.LegacyMenuTitles.Contains(title, StringComparer.OrdinalIgnoreCase) &&
-                !string.Equals(title, options.MenuTitle, StringComparison.OrdinalIgnoreCase) &&
-                !string.Equals(title, options.FallbackMenuTitle, StringComparison.OrdinalIgnoreCase) &&
-                (bool)existing.OnMenuBar)
+            if (string.Equals(title, options.MenuTitle, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(title, options.FallbackMenuTitle, StringComparison.OrdinalIgnoreCase) ||
+                !(bool)existing.OnMenuBar)
             {
-                existing.RemoveFromMenuBar();
+                continue;
             }
+
+            var menu = new ComMenu((object)existing);
+            if (SharedOrder.IsLegacyMenu(menu, (string)existing.Name, options.LegacyMenuTitles,
+                options.CommandName, options.LegacyCommandNames))
+                menu.RemoveFromMenuBar();
         }
     }
 
@@ -131,11 +138,7 @@ internal static class SharedMenu
         public void SetMacro(int index, string macro) => popupMenu.Item(index).Macro = macro;
         public void SetLabel(int index, string label) => popupMenu.Item(index).Label = label;
 
-        public void Insert(int index, string label, string macro, string tag)
-        {
-            dynamic item = popupMenu.AddMenuItem(index, label, macro);
-            item.TagString = tag;
-        }
+        public void Insert(int index, string label, string macro) => popupMenu.AddMenuItem(index, label, macro);
 
         public void Delete(int index) => popupMenu.Item(index).Delete();
         public void InsertInMenuBar(int index) => popupMenu.InsertInMenuBar(index);
